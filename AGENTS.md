@@ -1,0 +1,38 @@
+# QIParser — agent notes
+
+Console utility (.NET 10, no NuGet deps, no test project) that converts QIP/QIP Infium/QIP 2010
+history files (`*.AHF`, `*.BHD`, `*.QHF`) into UTF-8 `.txt` and/or a self-contained `index.html`
+(HTML+CSS+vanilla JS+embedded JSON, works over `file://`). Single flat project: `QIParser.csproj`.
+
+## Commands
+- Build (the only automated check): `dotnet build QIParser.csproj` — local SDK may be newer (e.g. 11.x); TFM stays `net10.0`.
+- Run: `dotnet run --project QIParser.csproj` — fully interactive (`Console.ReadLine`): history folder,
+  nested folders Y/N, your nick, output folder, output format (1 TXT / 2 HTML / 3 Both). Creates a
+  `Конвертация <ddMMyyyy_HHmmss>` subfolder there; HTML mode writes a single `index.html` for all files.
+- No tests, no linters. End-to-end verification needs a real `.QHF` file + scripted stdin.
+
+## Version bumps
+Version is duplicated in two places — bump together:
+- `QIParser.csproj`: `Version`, `AssemblyVersion`, `FileVersion`
+- banner string in `Program.cs` (`QIParser, версия X.Y.Z.`)
+
+## Architecture
+- `Program.cs` — interactive entrypoint, file discovery via pattern `*.?hf`, per-file loop, `ConvertFile`, filename sanitizing. Catches per-file exceptions and only prints the filename (no details).
+- `QHFReader.cs` — the parser. **No namespace** (global type), `IDisposable`. Header is Big-Endian: 3-char `QHF` signature, 1-byte version (`QHFVersion`), size, 10+16 skipped bytes, msg count twice (verifies), reserved Int16, then length-prefixed UIN and Nick. Messages are read as `(Int16 type, Int16 size, payload)` triplets; see `README.md` for the byte layout — README is the format spec, keep it in sync with parsing changes.
+- `Utils/HistoryWriter.cs` — TXT output formatting (header block, `sender [dd.MM.yyyy HH:mm:ss]` + text).
+- `Utils/HtmlWriter.cs` — HTML output into two files: `index.html` (UI template as a raw string in the class) + `data.js` (`window.QIP_DATA = {"MyNick":..., "Chats":[...]};`, `<` escaped to `\u003c`). `index.html` loads `data.js` via `<script src="data.js">` (fetch of local JSON fails on `file://`). Left sidebar = chat list with a "Сортировать по:" `<select>` (last/first message, count, name, UIN) + direction toggle button + "?" help toggle (`#sort-help`, built via DOM, explains sorting semantics); center = selected chat history. All rendering uses `textContent` (no innerHTML) so message text is XSS-safe.
+- `Utils/BinaryReaderBE.cs` — Big-Endian `BinaryReader` subclass. All numeric reads must go through it, never raw `BinaryReader`.
+- `Utils/DateTimeHelper.cs` — Unix seconds → local `DateTime`.
+- `Models/` — `QHFMessage`, `QHFVersion` (Unknown=1, Qip2010=2, QipInfiumOrHigher=3), `QHFMessageType` (field type codes), `HistoryChat`/`HistoryMessage` (HTML output DTOs).
+
+## Parsing gotchas
+- Message-text length field is `Int32` for `QipInfiumOrHigher` and `UInt16` for older versions — intentional asymmetry (commit `74f5b57`).
+- Text bytes use positional XOR-ish `DecodeBytes` (`255 - b - i - 1`, index-dependent); `QHFVersion.Unknown` files apply it twice.
+- Parse anomalies (bad signature, msg count mismatch, block-size mismatch) are `Console.WriteLine`'d, not thrown — the reader keeps going. Preserve that: don't convert to exceptions.
+- `QHFReader` exposes stream position via `fs` and reads raw with `fs.Position`/`fs.Length` checks in `GetNextMessage`.
+- Comments and console output are Russian; keep new strings in Russian.
+
+## Other files
+- `CLAUDE.md` — older project notes (overlaps this file).
+- `ISSUE_DRAFT.md` — untracked original draft spec for the HTML converter (implemented, see GitHub issue #6).
+- `.gitignore` covers `.idea`, `bin`, `obj`. `CLAUDE.md` and `ISSUE_DRAFT.md` are untracked.
