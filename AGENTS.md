@@ -8,7 +8,8 @@ history files (`*.AHF`, `*.BHD`, `*.QHF`) into UTF-8 `.txt` and/or a self-contai
 - Build (the only automated check): `dotnet build QIParser.csproj` — local SDK may be newer (e.g. 11.x); TFM stays `net10.0`.
 - Run: `dotnet run --project QIParser.csproj` — fully interactive (`Console.ReadLine`): history folder,
   nested folders Y/N, your nick, output folder, output format (1 TXT / 2 HTML / 3 Both). Creates a
-  `Конвертация <ddMMyyyy_HHmmss>` subfolder there; HTML mode writes a single `index.html` for all files.
+  `Конвертация <ddMMyyyy_HHmmss>` subfolder there; HTML mode writes `index.html` + `data.js` for all files;
+  in "Both" mode TXT files go to a `TXT` subfolder.
 - No tests, no linters. End-to-end verification needs a real `.QHF` file + scripted stdin.
 
 ## Version bumps

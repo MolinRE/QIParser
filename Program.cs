@@ -2,6 +2,8 @@
 using QIParser.Utils;
 using System.Text;
 
+const string TxtSubfolderName = "TXT";
+
 Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
 
 Console.WriteLine(@"
@@ -81,11 +83,18 @@ foreach (var chat in chats)
     chat.Messages = chat.Messages.OrderBy(m => m.Time).ToList();
 }
 
-foreach (var chat in chats.OrderBy(c => c.Nick).ThenBy(c => c.Uin))
+if (outputFormat is OutputFormat.Txt or OutputFormat.Both)
 {
-    if (outputFormat is OutputFormat.Txt or OutputFormat.Both)
+    // В режиме «Оба» TXT-файлы кладём в отдельную подпапку, чтобы не смешивать с HTML.
+    var txtFolderPath = outputFormat == OutputFormat.Both
+        ? Path.Combine(outputFolderPath, TxtSubfolderName)
+        : outputFolderPath;
+
+    Directory.CreateDirectory(txtFolderPath);
+
+    foreach (var chat in chats.OrderBy(c => c.Nick).ThenBy(c => c.Uin))
     {
-        WriteTxtFile(outputFolderPath, chat, userName);
+        WriteTxtFile(txtFolderPath, chat, userName);
     }
 }
 
