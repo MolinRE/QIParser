@@ -5,11 +5,16 @@
         <TargetFramework>net10.0</TargetFramework>
         <ImplicitUsings>enable</ImplicitUsings>
         <Nullable>enable</Nullable>
-        <Version>1.4.0</Version>
-        <AssemblyVersion>1.4.0.0</AssemblyVersion>
-        <FileVersion>1.4.0.0</FileVersion>
+        <Version>1.5.0</Version>
+        <AssemblyVersion>1.5.0.0</AssemblyVersion>
+        <FileVersion>1.5.0.0</FileVersion>
         <NeutralLanguage>en</NeutralLanguage>
         <LangVersion>latestmajor</LangVersion>
     </PropertyGroup>
+
+    <ItemGroup>
+      <None Remove="ISSUE_DRAFT.md" />
+      <None Remove="CLAUDE.md" />
+    </ItemGroup>
 
 </Project>
