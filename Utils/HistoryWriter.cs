@@ -4,16 +4,16 @@ namespace QIParser.Utils;
 
 public class HistoryWriter
 {
-    public static void WriteHeader(Action<string> writer, QHFReader reader)
+    public static void WriteHeader(Action<string> writer, HistoryChat chat)
     {
-        writer.Invoke($"History size: {SizeTextRepresentation(reader.Size)} ({reader.Size} bytes)");
-        writer.Invoke($"Message count: {reader.MsgCount}");
-        writer.Invoke($"UIN: {reader.Uin}");
-        writer.Invoke($"Nickname: {reader.Nick}");
+        writer.Invoke($"History size: {SizeTextRepresentation(chat.Size)} ({chat.Size} bytes)");
+        writer.Invoke($"Message count: {chat.Messages.Count}");
+        writer.Invoke($"UIN: {chat.Uin}");
+        writer.Invoke($"Nickname: {string.Join(", ", chat.Nicks)}");
         writer.Invoke("---------------------------------------------------");
     }
 
-    public static void WriteBody(Action<string> writer, QHFMessage msg, string myNick, string contactNick)
+    public static void WriteBody(Action<string> writer, HistoryMessage msg, string myNick, string contactNick)
     {
         var sender = msg.IsMy ? myNick : contactNick;
         writer.Invoke($"{sender} [{msg.Time:dd.MM.yyyy HH:mm:ss}]");
