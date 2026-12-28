@@ -138,7 +138,8 @@ void ReadFile(string fileName, List<HistoryChat> chats)
 {
     using var reader = new QHFReader(fileName);
 
-    var chat = chats.FirstOrDefault(c => c.Uin == reader.Uin);
+    var uinKey = NormalizeUin(reader.Uin);
+    var chat = chats.FirstOrDefault(c => NormalizeUin(c.Uin) == uinKey);
     if (chat is null)
     {
         chat = new HistoryChat
@@ -172,10 +173,10 @@ void ReadFile(string fileName, List<HistoryChat> chats)
     // В одном файле одинаковые сообщения (то же время, текст и направление) допустимы —
     // учитываем их количество: берём максимум из файла и уже накопленного в чате,
     // чтобы пересекающиеся периоды не задваивали сообщения, но и не теряли повторы.
-    if (!messageCounts.TryGetValue(chat.Uin, out var chatCounts))
+    if (!messageCounts.TryGetValue(uinKey, out var chatCounts))
     {
         chatCounts = new Dictionary<MessageKey, int>();
-        messageCounts[chat.Uin] = chatCounts;
+        messageCounts[uinKey] = chatCounts;
     }
 
     var fileCounts = new Dictionary<MessageKey, int>();
@@ -231,6 +232,15 @@ void WriteTxtFile(string outputFolderPath, HistoryChat chat, string userName)
     }
 
     Console.WriteLine(outputFileName);
+}
+
+// UIN может быть в формате «406683637@qip.ru» — для группировки отбрасываем домен и регистр,
+// чтобы файлы с «406683637» и «406683637@qip.ru» попали в один контакт.
+string NormalizeUin(string uin)
+{
+    var value = (uin ?? string.Empty).Trim().ToLowerInvariant();
+    var atIndex = value.IndexOf('@');
+    return atIndex >= 0 ? value[..atIndex] : value;
 }
 
 string CleanFileName(string readerNick)

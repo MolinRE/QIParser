@@ -237,7 +237,7 @@ public class HtmlWriter
             { key: 'uin', label: 'UIN', hint: 'По UIN контакта: числовые UIN сравниваются как числа.', compare: function (a, b) { return compareUin(a.Uin, b.Uin); }, defaultDesc: false }
           ];
 
-                    var sortKey = 'last';
+          var sortKey = 'last';
           var sortDesc = true;
           var activeChat = null;
 
@@ -251,9 +251,9 @@ public class HtmlWriter
 
           function compareUin(a, b) {
             a = String(a || ''); b = String(b || '');
-            var na = /^\d+$/.test(a), nb = /^\d+$/.test(b);
-            if (na && nb) return Number(a) - Number(b);
-            if (na !== nb) return na ? -1 : 1;
+            var localA = a.split('@')[0], localB = b.split('@')[0];
+            var na = /^\d+$/.test(localA), nb = /^\d+$/.test(localB);
+            if (na && nb && Number(localA) !== Number(localB)) return Number(localA) - Number(localB);
             return a.localeCompare(b);
           }
 
