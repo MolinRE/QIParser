@@ -2,6 +2,8 @@
 using QIParser.Utils;
 using System.Text;
 
+const string TxtSubfolderName = "TXT";
+
 Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
 
 Console.WriteLine(@"
@@ -60,17 +62,39 @@ outputFolderPath = Path.Combine(outputFolderPath.TrimEnd(Path.DirectorySeparator
 Directory.CreateDirectory(outputFolderPath);
 
 var chats = new List<HistoryChat>();
+var messageCounts = new Dictionary<string, Dictionary<MessageKey, int>>();
 
 foreach (var fileName in historyFiles)
 {
     try
     {
-        ConvertFile(fileName, outputFolderPath, userName, chats);
+        ReadFile(fileName, chats);
     }
     catch (Exception)
     {
         Console.WriteLine("Ошибка при конвертации файла:");
         Console.WriteLine(fileName);
+    }
+}
+
+// Хронологический порядок сообщений объединённого чата.
+foreach (var chat in chats)
+{
+    chat.Messages = chat.Messages.OrderBy(m => m.Time).ToList();
+}
+
+if (outputFormat is OutputFormat.Txt or OutputFormat.Both)
+{
+    // В режиме «Оба» TXT-файлы кладём в отдельную подпапку, чтобы не смешивать с HTML.
+    var txtFolderPath = outputFormat == OutputFormat.Both
+        ? Path.Combine(outputFolderPath, TxtSubfolderName)
+        : outputFolderPath;
+
+    Directory.CreateDirectory(txtFolderPath);
+
+    foreach (var chat in chats.OrderBy(c => c.Nick).ThenBy(c => c.Uin))
+    {
+        WriteTxtFile(txtFolderPath, chat, userName);
     }
 }
 
@@ -108,21 +132,38 @@ OutputFormat ReadOutputFormat()
     }
 }
 
-void ConvertFile(string fileName, string outputFolderPath, string userName, List<HistoryChat> chats)
+// Читает файл истории и добавляет его сообщения в чат контакта (группировка по UIN).
+// Сообщения, совпадающие по (IsMy, Time, Text), не дублируются, если файлы пересекаются по периоду.
+void ReadFile(string fileName, List<HistoryChat> chats)
 {
     using var reader = new QHFReader(fileName);
 
-    var chat = new HistoryChat
+    var uin = NormalizeUin(reader.Uin);
+    var chat = chats.FirstOrDefault(c => c.Uin == uin);
+    if (chat is null)
     {
-        Nick = reader.Nick,
-        Uin = reader.Uin
-    };
+        chat = new HistoryChat
+        {
+            Nick = reader.Nick,
+            Uin = uin,
+            SourceUin = reader.Uin
+        };
+        chats.Add(chat);
+    }
 
+    if (!string.IsNullOrEmpty(reader.Nick) && !chat.Nicks.Contains(reader.Nick))
+    {
+        chat.Nicks.Add(reader.Nick);
+    }
+
+    chat.Size += reader.Size;
+
+    var fileMessages = new List<HistoryMessage>();
     var msg = new QHFMessage();
 
     while (reader.GetNextMessage(msg))
     {
-        chat.Messages.Add(new HistoryMessage
+        fileMessages.Add(new HistoryMessage
         {
             IsMy = msg.IsMy,
             Time = msg.Time,
@@ -130,17 +171,48 @@ void ConvertFile(string fileName, string outputFolderPath, string userName, List
         });
     }
 
-    chats.Add(chat);
-
-    if (outputFormat is OutputFormat.Txt or OutputFormat.Both)
+    // В одном файле одинаковые сообщения (то же время, текст и направление) допустимы —
+    // учитываем их количество: берём максимум из файла и уже накопленного в чате,
+    // чтобы пересекающиеся периоды не задваивали сообщения, но и не теряли повторы.
+    if (!messageCounts.TryGetValue(uin, out var chatCounts))
     {
-        WriteTxtFile(outputFolderPath, reader, chat, userName);
+        chatCounts = new Dictionary<MessageKey, int>();
+        messageCounts[uin] = chatCounts;
     }
+
+    var fileCounts = new Dictionary<MessageKey, int>();
+    var seen = new Dictionary<MessageKey, int>();
+    var toAdd = new List<HistoryMessage>();
+
+    foreach (var m in fileMessages)
+    {
+        var key = new MessageKey(m.IsMy, m.Time, m.Text);
+        seen.TryGetValue(key, out var index);
+        seen[key] = ++index;
+
+        fileCounts.TryGetValue(key, out var total);
+        fileCounts[key] = total + 1;
+
+        chatCounts.TryGetValue(key, out var kept);
+
+        if (index > kept)
+        {
+            toAdd.Add(m);
+        }
+    }
+
+    foreach (var pair in fileCounts)
+    {
+        chatCounts.TryGetValue(pair.Key, out var kept);
+        chatCounts[pair.Key] = Math.Max(kept, pair.Value);
+    }
+
+    chat.Messages.AddRange(toAdd);
 }
 
-void WriteTxtFile(string outputFolderPath, QHFReader reader, HistoryChat chat, string userName)
+void WriteTxtFile(string outputFolderPath, HistoryChat chat, string userName)
 {
-    var fileNameWithoutExtension = CleanFileName(reader.Nick);
+    var fileNameWithoutExtension = CleanFileName(chat.Nick);
     var outputFileName = Path.Combine(outputFolderPath, $"{fileNameWithoutExtension}.txt");
 
     if (File.Exists(outputFileName))
@@ -153,19 +225,24 @@ void WriteTxtFile(string outputFolderPath, QHFReader reader, HistoryChat chat, s
     using var fs = new FileStream(outputFileName, FileMode.Create);
     using var sw = new StreamWriter(fs, Encoding.UTF8);
 
-    HistoryWriter.WriteHeader(sw.WriteLine, reader);
+    HistoryWriter.WriteHeader(sw.WriteLine, chat);
 
     foreach (var message in chat.Messages)
     {
-        HistoryWriter.WriteBody(sw.WriteLine, new QHFMessage
-        {
-            IsMy = message.IsMy,
-            Time = message.Time,
-            Text = message.Text
-        }, userName, reader.Nick);
+        HistoryWriter.WriteBody(sw.WriteLine, message, userName, chat.Nick);
     }
 
     Console.WriteLine(outputFileName);
+}
+
+// UIN может быть в формате «406683637@qip.ru» — это особенность хранения истории.
+// После чтения файла UIN нормализуется до цифр и дальше используется только он;
+// исходное значение сохраняется отдельно (HistoryChat.SourceUin) для отображения.
+string NormalizeUin(string uin)
+{
+    var value = (uin ?? string.Empty).Trim();
+    var atIndex = value.IndexOf('@');
+    return atIndex >= 0 ? value[..atIndex] : value;
 }
 
 string CleanFileName(string readerNick)
@@ -186,3 +263,5 @@ enum OutputFormat
     Html,
     Both
 }
+
+record struct MessageKey(bool IsMy, DateTime Time, string Text);

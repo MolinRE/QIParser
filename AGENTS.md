@@ -8,7 +8,8 @@ history files (`*.AHF`, `*.BHD`, `*.QHF`) into UTF-8 `.txt` and/or a self-contai
 - Build (the only automated check): `dotnet build QIParser.csproj` — local SDK may be newer (e.g. 11.x); TFM stays `net10.0`.
 - Run: `dotnet run --project QIParser.csproj` — fully interactive (`Console.ReadLine`): history folder,
   nested folders Y/N, your nick, output folder, output format (1 TXT / 2 HTML / 3 Both). Creates a
-  `Конвертация <ddMMyyyy_HHmmss>` subfolder there; HTML mode writes a single `index.html` for all files.
+  `Конвертация <ddMMyyyy_HHmmss>` subfolder there; HTML mode writes `index.html` + `data.js` for all files;
+  in "Both" mode TXT files go to a `TXT` subfolder.
 - No tests, no linters. End-to-end verification needs a real `.QHF` file + scripted stdin.
 
 ## Version bumps
@@ -17,13 +18,13 @@ Version is duplicated in two places — bump together:
 - banner string in `Program.cs` (`QIParser, версия X.Y.Z.`)
 
 ## Architecture
-- `Program.cs` — interactive entrypoint, file discovery via pattern `*.?hf`, per-file loop, `ConvertFile`, filename sanitizing. Catches per-file exceptions and only prints the filename (no details).
+- `Program.cs` — interactive entrypoint, file discovery via pattern `*.?hf`, per-file `ReadFile` which groups files by normalized `Uin` (digits only, domain after `@` stripped; raw value kept in `SourceUin` for display) into one `HistoryChat` (multiset dedup by `(IsMy, Time, Text)` so overlapping/duplicate files don't double messages, keeps all distinct nicks, sums `Size`), then sorts each chat's messages by time, writes one TXT per UIN (`WriteTxtFile`), filename sanitizing. Catches per-file exceptions and only prints the filename (no details).
 - `QHFReader.cs` — the parser. **No namespace** (global type), `IDisposable`. Header is Big-Endian: 3-char `QHF` signature, 1-byte version (`QHFVersion`), size, 10+16 skipped bytes, msg count twice (verifies), reserved Int16, then length-prefixed UIN and Nick. Messages are read as `(Int16 type, Int16 size, payload)` triplets; see `README.md` for the byte layout — README is the format spec, keep it in sync with parsing changes.
-- `Utils/HistoryWriter.cs` — TXT output formatting (header block, `sender [dd.MM.yyyy HH:mm:ss]` + text).
+- `Utils/HistoryWriter.cs` — TXT output formatting (header block from merged `HistoryChat`: size, message count, UIN, `Nickname: a, b`; body `sender [dd.MM.yyyy HH:mm:ss]` + text).
 - `Utils/HtmlWriter.cs` — HTML output into two files: `index.html` (UI template as a raw string in the class) + `data.js` (`window.QIP_DATA = {"MyNick":..., "Chats":[...]};`, `<` escaped to `\u003c`). `index.html` loads `data.js` via `<script src="data.js">` (fetch of local JSON fails on `file://`). Left sidebar = chat list with a "Сортировать по:" `<select>` (last/first message, count, name, UIN) + direction toggle button + "?" help toggle (`#sort-help`, built via DOM, explains sorting semantics); center = selected chat history. All rendering uses `textContent` (no innerHTML) so message text is XSS-safe.
 - `Utils/BinaryReaderBE.cs` — Big-Endian `BinaryReader` subclass. All numeric reads must go through it, never raw `BinaryReader`.
 - `Utils/DateTimeHelper.cs` — Unix seconds → local `DateTime`.
-- `Models/` — `QHFMessage`, `QHFVersion` (Unknown=1, Qip2010=2, QipInfiumOrHigher=3), `QHFMessageType` (field type codes), `HistoryChat`/`HistoryMessage` (HTML output DTOs).
+- `Models/` — `QHFMessage`, `QHFVersion` (Unknown=1, Qip2010=2, QipInfiumOrHigher=3), `QHFMessageType` (field type codes), `HistoryChat` (merged contact: `Nick`, `Nicks`, `Uin`, `Size`, `Messages`) / `HistoryMessage` (output DTOs).
 
 ## Parsing gotchas
 - Message-text length field is `Int32` for `QipInfiumOrHigher` and `UInt16` for older versions — intentional asymmetry (commit `74f5b57`).

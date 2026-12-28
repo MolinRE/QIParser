@@ -237,7 +237,7 @@ public class HtmlWriter
             { key: 'uin', label: 'UIN', hint: 'По UIN контакта: числовые UIN сравниваются как числа.', compare: function (a, b) { return compareUin(a.Uin, b.Uin); }, defaultDesc: false }
           ];
 
-                    var sortKey = 'last';
+          var sortKey = 'last';
           var sortDesc = true;
           var activeChat = null;
 
@@ -330,7 +330,7 @@ public class HtmlWriter
               sortHelp.appendChild(p);
             }
 
-            addParagraph(['Сортировка упорядочивает список чатов слева. Порядок сообщений внутри чата не меняется — они всегда идут в порядке записи в файле истории.']);
+            addParagraph(['Сортировка упорядочивает список чатов слева. Сообщения внутри чата идут в хронологическом порядке.']);
             addParagraph([
               { bold: 'Последнее сообщение', rest: ' — дата самого свежего сообщения чата (когда последний раз была переписка).', br: true },
               { bold: 'Первое сообщение', rest: ' — дата самого раннего сообщения чата (когда чат начался).', br: true },
@@ -370,7 +370,7 @@ public class HtmlWriter
               var meta = document.createElement('div');
               meta.className = 'chat-meta';
               var uin = document.createElement('span');
-              uin.textContent = 'UIN ' + (chat.Uin || '—');
+              uin.textContent = 'UIN ' + (chat.SourceUin || chat.Uin || '—');
               var cnt = document.createElement('span');
               cnt.textContent = chat._count + ' сообщ.';
               var last = document.createElement('span');
@@ -381,6 +381,13 @@ public class HtmlWriter
 
               li.appendChild(nick);
               li.appendChild(meta);
+
+              if (chat.Nicks && chat.Nicks.length > 1) {
+                var nicks = document.createElement('div');
+                nicks.className = 'chat-meta';
+                nicks.textContent = 'Ники: ' + chat.Nicks.join(', ');
+                li.appendChild(nicks);
+              }
               li.addEventListener('click', function () {
                 activeChat = chat;
                 renderChatList();
@@ -403,7 +410,8 @@ public class HtmlWriter
             title.textContent = chat.Nick || '(без имени)';
             var meta = document.createElement('div');
             meta.className = 'chat-meta';
-            meta.textContent = 'UIN ' + (chat.Uin || '—') + ' · ' + chat._count + ' сообщ.';
+            meta.textContent = 'UIN ' + (chat.SourceUin || chat.Uin || '—') + ' · ' + chat._count + ' сообщ.' +
+              (chat.Nicks && chat.Nicks.length > 0 ? ' · Ники: ' + chat.Nicks.join(', ') : '');
             chatHeader.appendChild(title);
             chatHeader.appendChild(meta);
 
