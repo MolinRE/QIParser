@@ -131,6 +131,7 @@ public class HtmlWriter
             overflow: hidden;
             text-overflow: ellipsis;
           }
+          .chat-meta { overflow-wrap: anywhere; }
           .chat-meta {
             margin-top: 2px;
             font-size: 12px;
@@ -146,12 +147,31 @@ public class HtmlWriter
             flex-direction: column;
           }
           #chat-header {
+            display: flex;
+            gap: 10px;
+            align-items: flex-start;
             padding: 12px 16px;
             background: #fff;
             border-bottom: 1px solid #d8dade;
             font-weight: 600;
           }
+          #chat-header-info {
+            flex: 1;
+            min-width: 0;
+            overflow-wrap: anywhere;
+          }
           #chat-header .chat-meta { font-weight: 400; }
+          #back-button {
+            display: none;
+            border: 1px solid #c9ccd1;
+            background: #fff;
+            border-radius: 4px;
+            padding: 6px 10px;
+            font-size: 13px;
+            cursor: pointer;
+            color: #333;
+            flex: 0 0 auto;
+          }
           #messages {
             flex: 1;
             overflow-y: auto;
@@ -179,16 +199,43 @@ public class HtmlWriter
             margin-bottom: 2px;
             display: flex;
             gap: 8px;
+            flex-wrap: wrap;
           }
           .message.my .message-head { justify-content: flex-end; }
-          .message-sender { font-weight: 600; color: #555; }
+          .message-sender { font-weight: 600; color: #555; overflow-wrap: anywhere; }
           .message-text {
             white-space: pre-wrap;
             word-break: break-word;
+            overflow-wrap: anywhere;
           }
           .empty {
             color: #888;
             padding: 16px;
+          }
+          @media (max-width: 700px) {
+            body { flex-direction: column; }
+            #sidebar {
+              width: 100%;
+              min-width: 0;
+              flex: 1;
+              border-right: none;
+            }
+            body.chat-open #sidebar { display: none; }
+            #content {
+              display: none;
+            }
+            body.chat-open #content {
+              display: flex;
+              flex: 1;
+              min-height: 0;
+            }
+            #back-button { display: inline-block; }
+            #sort-bar { flex-wrap: wrap; }
+            #sort-select { min-height: 32px; font-size: 14px; }
+            #sort-direction, #sort-help-button { min-height: 32px; min-width: 36px; font-size: 14px; }
+            #chat-list li { padding: 12px; }
+            #messages { padding: 12px; }
+            .message { max-width: 85%; }
           }
         </style>
         </head>
@@ -204,7 +251,10 @@ public class HtmlWriter
           <ul id="chat-list"></ul>
         </aside>
         <main id="content">
-          <div id="chat-header"></div>
+          <div id="chat-header">
+            <button id="back-button" type="button" title="К списку чатов">← Назад</button>
+            <div id="chat-header-info"></div>
+          </div>
           <div id="messages"><div class="empty">Выберите чат слева</div></div>
         </main>
 
@@ -246,8 +296,13 @@ public class HtmlWriter
           var sortHelpButton = document.getElementById('sort-help-button');
           var sortHelp = document.getElementById('sort-help');
           var chatList = document.getElementById('chat-list');
-          var chatHeader = document.getElementById('chat-header');
+          var chatHeaderInfo = document.getElementById('chat-header-info');
+          var backButton = document.getElementById('back-button');
           var messagesEl = document.getElementById('messages');
+
+          backButton.addEventListener('click', function () {
+            document.body.classList.remove('chat-open');
+          });
 
           function compareUin(a, b) {
             a = String(a || ''); b = String(b || '');
@@ -392,6 +447,7 @@ public class HtmlWriter
                 activeChat = chat;
                 renderChatList();
                 renderChat(chat);
+                document.body.classList.add('chat-open');
               });
               chatList.appendChild(li);
             });
@@ -405,15 +461,15 @@ public class HtmlWriter
           }
 
           function renderChat(chat) {
-            chatHeader.textContent = '';
+            chatHeaderInfo.textContent = '';
             var title = document.createElement('div');
             title.textContent = chat.Nick || '(без имени)';
             var meta = document.createElement('div');
             meta.className = 'chat-meta';
             meta.textContent = 'UIN ' + (chat.SourceUin || chat.Uin || '—') + ' · ' + chat._count + ' сообщ.' +
               (chat.Nicks && chat.Nicks.length > 0 ? ' · Ники: ' + chat.Nicks.join(', ') : '');
-            chatHeader.appendChild(title);
-            chatHeader.appendChild(meta);
+            chatHeaderInfo.appendChild(title);
+            chatHeaderInfo.appendChild(meta);
 
             messagesEl.textContent = '';
             (chat.Messages || []).forEach(function (m) {
