@@ -32,7 +32,13 @@ Version is duplicated in two places — bump together:
 - `QHFReader` exposes stream position via `fs` and reads raw with `fs.Position`/`fs.Length` checks in `GetNextMessage`.
 - Comments and console output are Russian; keep new strings in Russian.
 
+## Git workflow
+- Every task/bug gets its own branch off `master`: `feature/<short-name>` for new functionality,
+  `fix/<short-name>` for bug fixes.
+- Changes go to `master` only through a PR from that branch; no direct commits/pushes to `master`.
+- After the PR is merged: switch back to `master`, `git pull`, and delete the merged branch
+  (local and `origin`).
+
 ## Other files
-- `CLAUDE.md` — older project notes (overlaps this file).
 - `ISSUE_DRAFT.md` — untracked original draft spec for the HTML converter (implemented, see GitHub issue #6).
-- `.gitignore` covers `.idea`, `bin`, `obj`. `CLAUDE.md` and `ISSUE_DRAFT.md` are untracked.
+- `.gitignore` covers `.idea`, `bin`, `obj`. `ISSUE_DRAFT.md` is untracked.
