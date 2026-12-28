@@ -138,14 +138,15 @@ void ReadFile(string fileName, List<HistoryChat> chats)
 {
     using var reader = new QHFReader(fileName);
 
-    var uinKey = NormalizeUin(reader.Uin);
-    var chat = chats.FirstOrDefault(c => NormalizeUin(c.Uin) == uinKey);
+    var uin = NormalizeUin(reader.Uin);
+    var chat = chats.FirstOrDefault(c => c.Uin == uin);
     if (chat is null)
     {
         chat = new HistoryChat
         {
             Nick = reader.Nick,
-            Uin = reader.Uin
+            Uin = uin,
+            SourceUin = reader.Uin
         };
         chats.Add(chat);
     }
@@ -173,10 +174,10 @@ void ReadFile(string fileName, List<HistoryChat> chats)
     // В одном файле одинаковые сообщения (то же время, текст и направление) допустимы —
     // учитываем их количество: берём максимум из файла и уже накопленного в чате,
     // чтобы пересекающиеся периоды не задваивали сообщения, но и не теряли повторы.
-    if (!messageCounts.TryGetValue(uinKey, out var chatCounts))
+    if (!messageCounts.TryGetValue(uin, out var chatCounts))
     {
         chatCounts = new Dictionary<MessageKey, int>();
-        messageCounts[uinKey] = chatCounts;
+        messageCounts[uin] = chatCounts;
     }
 
     var fileCounts = new Dictionary<MessageKey, int>();
@@ -234,11 +235,12 @@ void WriteTxtFile(string outputFolderPath, HistoryChat chat, string userName)
     Console.WriteLine(outputFileName);
 }
 
-// UIN может быть в формате «406683637@qip.ru» — для группировки отбрасываем домен и регистр,
-// чтобы файлы с «406683637» и «406683637@qip.ru» попали в один контакт.
+// UIN может быть в формате «406683637@qip.ru» — это особенность хранения истории.
+// После чтения файла UIN нормализуется до цифр и дальше используется только он;
+// исходное значение сохраняется отдельно (HistoryChat.SourceUin) для отображения.
 string NormalizeUin(string uin)
 {
-    var value = (uin ?? string.Empty).Trim().ToLowerInvariant();
+    var value = (uin ?? string.Empty).Trim();
     var atIndex = value.IndexOf('@');
     return atIndex >= 0 ? value[..atIndex] : value;
 }

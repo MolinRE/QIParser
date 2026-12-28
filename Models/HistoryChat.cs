@@ -15,7 +15,15 @@ public class HistoryChat
     /// </summary>
     public List<string> Nicks { get; set; } = [];
 
+    /// <summary>
+    /// Обработанный UIN контакта (только цифры) — используется для группировки и сравнения.
+    /// </summary>
     public string Uin { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Исходный UIN в том виде, как он записан в файле истории (например, «406683637@qip.ru») — для отображения.
+    /// </summary>
+    public string SourceUin { get; set; } = string.Empty;
 
     /// <summary>
     /// Суммарный размер исходных файлов истории в байтах.

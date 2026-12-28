@@ -251,9 +251,9 @@ public class HtmlWriter
 
           function compareUin(a, b) {
             a = String(a || ''); b = String(b || '');
-            var localA = a.split('@')[0], localB = b.split('@')[0];
-            var na = /^\d+$/.test(localA), nb = /^\d+$/.test(localB);
-            if (na && nb && Number(localA) !== Number(localB)) return Number(localA) - Number(localB);
+            var na = /^\d+$/.test(a), nb = /^\d+$/.test(b);
+            if (na && nb) return Number(a) - Number(b);
+            if (na !== nb) return na ? -1 : 1;
             return a.localeCompare(b);
           }
 
@@ -370,7 +370,7 @@ public class HtmlWriter
               var meta = document.createElement('div');
               meta.className = 'chat-meta';
               var uin = document.createElement('span');
-              uin.textContent = 'UIN ' + (chat.Uin || '—');
+              uin.textContent = 'UIN ' + (chat.SourceUin || chat.Uin || '—');
               var cnt = document.createElement('span');
               cnt.textContent = chat._count + ' сообщ.';
               var last = document.createElement('span');
@@ -410,7 +410,7 @@ public class HtmlWriter
             title.textContent = chat.Nick || '(без имени)';
             var meta = document.createElement('div');
             meta.className = 'chat-meta';
-            meta.textContent = 'UIN ' + (chat.Uin || '—') + ' · ' + chat._count + ' сообщ.' +
+            meta.textContent = 'UIN ' + (chat.SourceUin || chat.Uin || '—') + ' · ' + chat._count + ' сообщ.' +
               (chat.Nicks && chat.Nicks.length > 0 ? ' · Ники: ' + chat.Nicks.join(', ') : '');
             chatHeader.appendChild(title);
             chatHeader.appendChild(meta);
