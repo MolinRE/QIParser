@@ -90,7 +90,7 @@ public class HtmlWriter
             background: #fff;
             color: #333;
           }
-          #sort-direction {
+          #sort-direction, #sort-help-button {
             border: 1px solid #c9ccd1;
             background: #fff;
             border-radius: 4px;
@@ -100,6 +100,17 @@ public class HtmlWriter
             color: #333;
             min-width: 32px;
           }
+          #sort-help {
+            padding: 8px;
+            border-bottom: 1px solid #d8dade;
+            background: #fffbe6;
+            font-size: 12px;
+            color: #555;
+            line-height: 1.4;
+          }
+          #sort-help[hidden] { display: none; }
+          #sort-help p { margin: 0 0 6px; }
+          #sort-help p:last-child { margin-bottom: 0; }
           #chat-list {
             flex: 1;
             overflow-y: auto;
@@ -187,7 +198,9 @@ public class HtmlWriter
             <label for="sort-select">Сортировать по:</label>
             <select id="sort-select"></select>
             <button id="sort-direction" type="button" title="Направление сортировки"></button>
+            <button id="sort-help-button" type="button" title="Справка по сортировке">?</button>
           </div>
+          <div id="sort-help" hidden></div>
           <ul id="chat-list"></ul>
         </aside>
         <main id="content">
@@ -217,19 +230,21 @@ public class HtmlWriter
           });
 
           var sortOptions = [
-            { key: 'last', label: 'Последнему сообщению', compare: function (a, b) { return (a._last || 0) - (b._last || 0); }, defaultDesc: true },
-            { key: 'first', label: 'Первому сообщению', compare: function (a, b) { return (a._first || 0) - (b._first || 0); }, defaultDesc: true },
-            { key: 'count', label: 'Количеству сообщений', compare: function (a, b) { return a._count - b._count; }, defaultDesc: true },
-            { key: 'name', label: 'Имени', compare: function (a, b) { return a.Nick.localeCompare(b.Nick, 'ru', { sensitivity: 'base' }); }, defaultDesc: false },
-            { key: 'uin', label: 'UIN', compare: function (a, b) { return compareUin(a.Uin, b.Uin); }, defaultDesc: false }
+            { key: 'last', label: 'Последнему сообщению', hint: 'По дате последнего (самого свежего) сообщения чата — когда в чате последний раз что-то писали.', compare: function (a, b) { return (a._last || 0) - (b._last || 0); }, defaultDesc: true },
+            { key: 'first', label: 'Первому сообщению', hint: 'По дате первого (самого раннего) сообщения чата — когда чат начался.', compare: function (a, b) { return (a._first || 0) - (b._first || 0); }, defaultDesc: true },
+            { key: 'count', label: 'Количеству сообщений', hint: 'По числу сообщений в чате.', compare: function (a, b) { return a._count - b._count; }, defaultDesc: true },
+            { key: 'name', label: 'Имени', hint: 'По нику контакта (без учёта регистра).', compare: function (a, b) { return a.Nick.localeCompare(b.Nick, 'ru', { sensitivity: 'base' }); }, defaultDesc: false },
+            { key: 'uin', label: 'UIN', hint: 'По UIN контакта: числовые UIN сравниваются как числа.', compare: function (a, b) { return compareUin(a.Uin, b.Uin); }, defaultDesc: false }
           ];
 
-          var sortKey = 'last';
+                    var sortKey = 'last';
           var sortDesc = true;
           var activeChat = null;
 
           var sortSelect = document.getElementById('sort-select');
           var sortDirection = document.getElementById('sort-direction');
+          var sortHelpButton = document.getElementById('sort-help-button');
+          var sortHelp = document.getElementById('sort-help');
           var chatList = document.getElementById('chat-list');
           var chatHeader = document.getElementById('chat-header');
           var messagesEl = document.getElementById('messages');
@@ -279,12 +294,54 @@ public class HtmlWriter
               renderChatList();
             });
 
+            renderSortHelp();
+            sortHelpButton.addEventListener('click', function () {
+              sortHelp.hidden = !sortHelp.hidden;
+              sortHelpButton.title = sortHelp.hidden ? 'Справка по сортировке' : 'Скрыть справку';
+            });
+
             renderSortDirection();
           }
 
           function renderSortDirection() {
             sortDirection.textContent = sortDesc ? '▼' : '▲';
             sortDirection.title = sortDesc ? 'По убыванию' : 'По возрастанию';
+
+            var opt = currentComparator();
+            sortSelect.title = opt.hint;
+            var selected = sortSelect.children[sortSelect.selectedIndex];
+            if (selected) selected.title = opt.hint;
+          }
+
+          function renderSortHelp() {
+            function addParagraph(parts) {
+              var p = document.createElement('p');
+              parts.forEach(function (part) {
+                if (typeof part === 'string') {
+                  p.appendChild(document.createTextNode(part));
+                } else {
+                  var b = document.createElement('b');
+                  b.textContent = part.bold;
+                  p.appendChild(b);
+                  if (part.rest) p.appendChild(document.createTextNode(part.rest));
+                }
+                if (part.br) p.appendChild(document.createElement('br'));
+              });
+              sortHelp.appendChild(p);
+            }
+
+            addParagraph(['Сортировка упорядочивает список чатов слева. Порядок сообщений внутри чата не меняется — они всегда идут в порядке записи в файле истории.']);
+            addParagraph([
+              { bold: 'Последнее сообщение', rest: ' — дата самого свежего сообщения чата (когда последний раз была переписка).', br: true },
+              { bold: 'Первое сообщение', rest: ' — дата самого раннего сообщения чата (когда чат начался).', br: true },
+              { bold: 'Количество сообщений', rest: ' — число сообщений в чате.', br: true },
+              { bold: 'Имя', rest: ', ' },
+              { bold: 'UIN', rest: ' — по нику и UIN контакта.' }
+            ]);
+            addParagraph([
+              { bold: '▼', rest: ' — по убыванию, ' },
+              { bold: '▲', rest: ' — по возрастанию; кнопка переключает направление. При равных значениях сначала идут чаты с большим числом сообщений, затем по имени. Чат без дат считается самым старым.' }
+            ]);
           }
 
           function currentComparator() {
