@@ -16,6 +16,12 @@ public class QHFReader : IDisposable
 
     public int MsgCount { get; }
 
+    /// <summary>
+    /// Последний (максимальный) ID сообщения в файле. Может быть больше <see cref="MsgCount"/>,
+    /// если часть сообщений была удалена.
+    /// </summary>
+    public int LastMessageId { get; }
+
     public int Size { get; }
 
     public QHFVersion Version { get; }
@@ -43,12 +49,9 @@ public class QHFReader : IDisposable
         br.ReadBytes(16);
         // Количество сообщений
         MsgCount = br.ReadInt32();
-        // Количество сообщений -- сверка
-        var msgCountToVerify = br.ReadInt32();
-        if (MsgCount != msgCountToVerify)
-        {
-            Console.WriteLine($"Количество сообщений не совпадает!\nОжидаемое {msgCountToVerify}, реальное {MsgCount}.");
-        }
+        // Последний ID сообщения (счётчик ID), не количество: у удалённых сообщений ID
+        // может остаться пропущенным, поэтому это поле может быть больше MsgCount.
+        LastMessageId = br.ReadInt32();
 
         // Зарезервировано
         br.ReadInt16();
