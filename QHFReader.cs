@@ -197,10 +197,28 @@ public class QHFReader : IDisposable
 
             fs.Position = start;
             ReadMessage(msg, Version);
+
+            // В начале некоторых файлов QIP пишет пустую запись-заглушку:
+            // id=1, дата 0 (01.01.1970 00:00:00), текст пустой.
+            // Это не сообщение — пропускаем.
+            if (IsEmptyPlaceholderRecord(msg))
+            {
+                continue;
+            }
+
             return true;
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// Пустая запись-заглушка в начале файла: нулевая дата (01.01.1970 00:00:00) и пустой текст.
+    /// Сообщением не является, в историю попадать не должна.
+    /// </summary>
+    private static bool IsEmptyPlaceholderRecord(QHFMessage msg)
+    {
+        return msg.Time == DateTimeHelper.UnixStart && string.IsNullOrEmpty(msg.Text);
     }
 
     /// <summary>

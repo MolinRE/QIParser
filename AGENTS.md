@@ -32,6 +32,7 @@ Version is duplicated in two places — bump together:
 - Parse anomalies (bad signature, msg count mismatch, block-size mismatch) are `Console.WriteLine`'d, not thrown — the reader keeps going. Preserve that: don't convert to exceptions.
 - Real history files contain zero-filled holes (deleted/corrupted records) and trailing zero padding. `GetNextMessage` validates each record (`IsZeroRecord`, `IsValidRecord`: signature=1, blockSize == msgSize + headerLen - 6, text inside file) and resyncs to the next valid record (`TryResync`), so one bad record no longer cascades into a stream of block-size mismatches. Verified against ~1348 real files: 0 block-size warnings.
 - `QHFReader` exposes stream position via `fs` and reads raw with `fs.Position`/`fs.Length` checks in `GetNextMessage`.
+- Some real files start with an empty placeholder record (id=1, time=0, text length 0, kind 1). `GetNextMessage` skips records where `Time == DateTimeHelper.UnixStart` and text is empty (`IsEmptyPlaceholderRecord`) — they are not messages; empty messages with a real date are kept.
 - Comments and console output are Russian; keep new strings in Russian.
 
 ## Git workflow
