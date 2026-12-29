@@ -30,6 +30,7 @@ Version is duplicated in two places — bump together:
 - Message-text length field is `Int32` for `QipInfiumOrHigher` and `UInt16` for older versions — intentional asymmetry (commit `74f5b57`).
 - Text bytes use positional XOR-ish `DecodeBytes` (`255 - b - i - 1`, index-dependent); `QHFVersion.Unknown` files apply it twice.
 - Parse anomalies (bad signature, msg count mismatch, block-size mismatch) are `Console.WriteLine`'d, not thrown — the reader keeps going. Preserve that: don't convert to exceptions.
+- Real history files contain zero-filled holes (deleted/corrupted records) and trailing zero padding. `GetNextMessage` validates each record (`IsZeroRecord`, `IsValidRecord`: signature=1, blockSize == msgSize + headerLen - 6, text inside file) and resyncs to the next valid record (`TryResync`), so one bad record no longer cascades into a stream of block-size mismatches. Verified against ~1348 real files: 0 block-size warnings.
 - `QHFReader` exposes stream position via `fs` and reads raw with `fs.Position`/`fs.Length` checks in `GetNextMessage`.
 - Comments and console output are Russian; keep new strings in Russian.
 

@@ -121,13 +121,128 @@ public class QHFReader : IDisposable
 
     public bool GetNextMessage(QHFMessage msg)
     {
-        if (fs.Position == fs.Length)
+        while (fs.Position < fs.Length)
+        {
+            var start = fs.Position;
+
+            if (start + 6 > fs.Length)
+            {
+                // хвост короче заголовка записи — это не сообщение
+                fs.Position = fs.Length;
+                return false;
+            }
+
+            // Удалённые/повреждённые записи и выравнивание в конце файла заполнены нулями.
+            if (IsZeroRecord(start))
+            {
+                if (!TryResync(start + 6))
+                {
+                    return false;
+                }
+
+                continue;
+            }
+
+            if (!IsValidRecord(start))
+            {
+                Console.WriteLine($"Повреждённая запись сообщения (позиция {start}), поиск следующей...");
+                if (!TryResync(start + 1))
+                {
+                    return false;
+                }
+
+                continue;
+            }
+
+            fs.Position = start;
+            ReadMessage(msg, Version);
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Длина заголовка записи сообщения до начала текста: фиксированные поля + поле длины текста.
+    /// </summary>
+    private int MessageHeaderLength => 31 + (Version == QHFVersion.QipInfiumOrHigher ? 4 : 2);
+
+    /// <summary>
+    /// Начало записи заполнено нулями (подпись и размер блока равны нулю).
+    /// </summary>
+    private bool IsZeroRecord(long pos)
+    {
+        if (pos + 6 > fs.Length)
         {
             return false;
         }
 
-        ReadMessage(msg, Version);
-        return true;
+        fs.Position = pos;
+        return br.ReadInt16() == 0 && br.ReadInt32() == 0;
+    }
+
+    /// <summary>
+    /// Проверяет, что по позиции начинается корректная запись сообщения:
+    /// подпись равна 1, размер блока совпадает с фактическим, текст не выходит за пределы файла.
+    /// </summary>
+    private bool IsValidRecord(long pos)
+    {
+        if (pos + MessageHeaderLength > fs.Length)
+        {
+            return false;
+        }
+
+        fs.Position = pos;
+        if (br.ReadInt16() != 1)
+        {
+            return false;
+        }
+
+        var blockSize = br.ReadInt32();
+        if (blockSize < 0)
+        {
+            return false;
+        }
+
+        fs.Position = pos + 31;
+        var msgSize = Version == QHFVersion.QipInfiumOrHigher ? br.ReadInt32() : br.ReadUInt16();
+        if (msgSize < 0)
+        {
+            return false;
+        }
+
+        var check = msgSize + MessageHeaderLength - 6;
+        if (check != blockSize)
+        {
+            return false;
+        }
+
+        return pos + MessageHeaderLength + msgSize <= fs.Length;
+    }
+
+    /// <summary>
+    /// Ищет следующую корректную запись сообщения начиная с указанной позиции.
+    /// Если не найдена — считает, что файл закончился.
+    /// </summary>
+    private bool TryResync(long from)
+    {
+        for (var pos = from; pos + 2 <= fs.Length; pos++)
+        {
+            fs.Position = pos;
+            if (br.ReadInt16() != 1)
+            {
+                continue;
+            }
+
+            if (IsValidRecord(pos))
+            {
+                fs.Position = pos;
+                return true;
+            }
+        }
+
+        fs.Position = fs.Length;
+        return false;
     }
 
     private void DecodeBytes(byte[] array)
