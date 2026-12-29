@@ -7,6 +7,46 @@ public class QHFReader : IDisposable
 {
     private const string Sign = "QHF";
     private static readonly Encoding Encoding = Encoding.UTF8;
+
+    /// <summary>
+    /// Длина подписи файла ("QHF").
+    /// </summary>
+    private const int FileSignLength = 3;
+
+    /// <summary>
+    /// Непонятные (зарезервированные) участки заголовка, которые пропускаются при чтении.
+    /// </summary>
+    private const int HeaderUnknownLength1 = 10;
+    private const int HeaderUnknownLength2 = 16;
+
+    /// <summary>
+    /// Подпись записи сообщения (поле Signature).
+    /// </summary>
+    private const short RecordSignature = 1;
+
+    /// <summary>
+    /// Начало записи сообщения не входит в значение BlockSize:
+    /// Signature (Int16, 2 байта) + BlockSize (Int32, 4 байта).
+    /// </summary>
+    private const int RecordSizePrefixLength = sizeof(short) + sizeof(int); // 6
+
+    /// <summary>
+    /// Поля записи между BlockSize и полем длины текста:
+    /// id (тип 2 + размер 2 + значение 4), дата (2 + 2 + 4),
+    /// признак направления (2 + 2 + 1), тег длины текста (2 + 2) = 25 байт.
+    /// </summary>
+    private const int RecordFieldsLength = 8 + 8 + 5 + 4; // 25
+
+    /// <summary>
+    /// Длина заголовка записи до поля длины текста: Signature + BlockSize + поля.
+    /// </summary>
+    private const int RecordHeaderLength = RecordSizePrefixLength + RecordFieldsLength; // 31
+
+    /// <summary>
+    /// Длина поля «размер текста»: Int32 в QipInfiumOrHigher, UInt16 в старых версиях.
+    /// </summary>
+    private const int TextSizeFieldLength = sizeof(int); // 4
+    private const int TextSizeFieldLengthLegacy = sizeof(ushort); // 2
     
     private readonly BinaryReaderBE br;
     private readonly FileStream fs;
@@ -34,7 +74,7 @@ public class QHFReader : IDisposable
         // Заголовок
         Debug.WriteLine("Чтение заголовка");
 
-        var sign = string.Concat(br.ReadChars(3));
+        var sign = string.Concat(br.ReadChars(FileSignLength));
         if (sign != Sign)
         {
             Console.WriteLine($"Подпись не совпадает! Ожидаемая {Sign}, реальная {sign}");
@@ -44,9 +84,9 @@ public class QHFReader : IDisposable
         
         Size = br.ReadInt32();
         // Неизвестно
-        br.ReadBytes(10);
+        br.ReadBytes(HeaderUnknownLength1);
         // Неизвестно
-        br.ReadBytes(16);
+        br.ReadBytes(HeaderUnknownLength2);
         // Количество сообщений
         MsgCount = br.ReadInt32();
         // Последний ID сообщения (счётчик ID), не количество: у удалённых сообщений ID
@@ -92,9 +132,9 @@ public class QHFReader : IDisposable
         br.ReadInt16();
         // Входящее или исходящее
         msg.IsMy = br.ReadBoolean();
-        // Тип поля = 0x0f
+        // Тип поля (всегда 0x0f или 0x06)
         br.ReadInt16();
-        // Размер поля = 0x04  
+        // Размер поля (всегда 4)
         br.ReadInt16();
         // Размер самого сообщения
 
@@ -113,9 +153,7 @@ public class QHFReader : IDisposable
         msg.Text = Encoding.GetString(text);
 
         var diff = end - start;
-
-        // Почему 6 -- неизвестно
-        var check = msgSize + diff - 6;
+        var check = msgSize + diff - RecordSizePrefixLength;
         if (check != blockSize)
         {
             Console.WriteLine($"Размер блока не совпадает (ожидал {blockSize}, получил {check})");
@@ -128,7 +166,7 @@ public class QHFReader : IDisposable
         {
             var start = fs.Position;
 
-            if (start + 6 > fs.Length)
+            if (start + RecordSizePrefixLength > fs.Length)
             {
                 // хвост короче заголовка записи — это не сообщение
                 fs.Position = fs.Length;
@@ -138,7 +176,7 @@ public class QHFReader : IDisposable
             // Удалённые/повреждённые записи и выравнивание в конце файла заполнены нулями.
             if (IsZeroRecord(start))
             {
-                if (!TryResync(start + 6))
+                if (!TryResync(start + RecordSizePrefixLength))
                 {
                     return false;
                 }
@@ -168,14 +206,14 @@ public class QHFReader : IDisposable
     /// <summary>
     /// Длина заголовка записи сообщения до начала текста: фиксированные поля + поле длины текста.
     /// </summary>
-    private int MessageHeaderLength => 31 + (Version == QHFVersion.QipInfiumOrHigher ? 4 : 2);
+    private int MessageHeaderLength => RecordHeaderLength + (Version == QHFVersion.QipInfiumOrHigher ? TextSizeFieldLength : TextSizeFieldLengthLegacy);
 
     /// <summary>
     /// Начало записи заполнено нулями (подпись и размер блока равны нулю).
     /// </summary>
     private bool IsZeroRecord(long pos)
     {
-        if (pos + 6 > fs.Length)
+        if (pos + RecordSizePrefixLength > fs.Length)
         {
             return false;
         }
@@ -196,7 +234,7 @@ public class QHFReader : IDisposable
         }
 
         fs.Position = pos;
-        if (br.ReadInt16() != 1)
+        if (br.ReadInt16() != RecordSignature)
         {
             return false;
         }
@@ -207,14 +245,14 @@ public class QHFReader : IDisposable
             return false;
         }
 
-        fs.Position = pos + 31;
+        fs.Position = pos + RecordHeaderLength;
         var msgSize = Version == QHFVersion.QipInfiumOrHigher ? br.ReadInt32() : br.ReadUInt16();
         if (msgSize < 0)
         {
             return false;
         }
 
-        var check = msgSize + MessageHeaderLength - 6;
+        var check = msgSize + MessageHeaderLength - RecordSizePrefixLength;
         if (check != blockSize)
         {
             return false;
@@ -229,10 +267,10 @@ public class QHFReader : IDisposable
     /// </summary>
     private bool TryResync(long from)
     {
-        for (var pos = from; pos + 2 <= fs.Length; pos++)
+        for (var pos = from; pos + sizeof(short) <= fs.Length; pos++)
         {
             fs.Position = pos;
-            if (br.ReadInt16() != 1)
+            if (br.ReadInt16() != RecordSignature)
             {
                 continue;
             }
