@@ -146,6 +146,11 @@ public class HtmlWriter
             display: flex;
             flex-direction: column;
           }
+          #chat-body {
+            flex: 1;
+            min-height: 0;
+            display: flex;
+          }
           #chat-header {
             display: flex;
             gap: 10px;
@@ -174,11 +179,94 @@ public class HtmlWriter
           }
           #messages {
             flex: 1;
+            min-width: 0;
             overflow-y: auto;
             padding: 16px;
             display: flex;
             flex-direction: column;
             gap: 10px;
+          }
+          #chart-panel {
+            width: 300px;
+            min-width: 220px;
+            display: flex;
+            flex-direction: column;
+            background: #fff;
+            border-left: 1px solid #d8dade;
+            padding: 10px;
+            gap: 8px;
+            overflow-y: auto;
+          }
+          #chart-panel[hidden] { display: none; }
+          #chart-title {
+            font-size: 12px;
+            color: #555;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 6px;
+          }
+          #chart-level {
+            font-weight: 600;
+            color: #333;
+            overflow-wrap: anywhere;
+          }
+          #chart-up {
+            border: 1px solid #c9ccd1;
+            background: #fff;
+            border-radius: 4px;
+            padding: 2px 8px;
+            font-size: 12px;
+            cursor: pointer;
+            color: #333;
+            flex: 0 0 auto;
+          }
+          #chart-up[hidden] { display: none; }
+          #chart {
+            display: flex;
+            align-items: flex-end;
+            gap: 2px;
+            height: 160px;
+            padding-bottom: 2px;
+            border-bottom: 1px solid #d8dade;
+          }
+          .chart-bar {
+            flex: 1;
+            min-width: 2px;
+            min-height: 2px;
+            background: #7aa7d6;
+            border-radius: 2px 2px 0 0;
+            cursor: pointer;
+            position: relative;
+          }
+          .chart-bar:hover, .chart-bar.active { background: #3b78b8; }
+          .chart-bar.zero {
+            background: #e6e8eb;
+            min-height: 0;
+            height: 0 !important;
+            cursor: default;
+          }
+          .chart-bar.zero:hover { background: #e6e8eb; }
+          #chart-labels {
+            display: flex;
+            gap: 2px;
+            font-size: 10px;
+            color: #888;
+          }
+          .chart-label {
+            flex: 1;
+            min-width: 0;
+            text-align: center;
+            overflow: hidden;
+          }
+          #chart-info {
+            font-size: 12px;
+            color: #555;
+            min-height: 32px;
+            line-height: 1.35;
+          }
+          .message.highlight {
+            outline: 2px solid #f0a020;
           }
           .message {
             max-width: 70%;
@@ -234,6 +322,16 @@ public class HtmlWriter
             #sort-select { min-height: 32px; font-size: 14px; }
             #sort-direction, #sort-help-button { min-height: 32px; min-width: 36px; font-size: 14px; }
             #chat-list li { padding: 12px; }
+            #chat-body { flex-direction: column-reverse; }
+            #chart-panel {
+              width: 100%;
+              min-width: 0;
+              border-left: none;
+              border-top: 1px solid #d8dade;
+              flex: 0 0 auto;
+              padding: 8px 12px;
+            }
+            #chart { height: 80px; }
             #messages { padding: 12px; }
             .message { max-width: 85%; }
           }
@@ -255,7 +353,18 @@ public class HtmlWriter
             <button id="back-button" type="button" title="К списку чатов">← Назад</button>
             <div id="chat-header-info"></div>
           </div>
-          <div id="messages"><div class="empty">Выберите чат слева</div></div>
+          <div id="chat-body">
+            <div id="messages"><div class="empty">Выберите чат слева</div></div>
+            <aside id="chart-panel" hidden>
+              <div id="chart-title">
+                <span id="chart-level"></span>
+                <button id="chart-up" type="button" title="На уровень выше" hidden>←</button>
+              </div>
+              <div id="chart"></div>
+              <div id="chart-labels"></div>
+              <div id="chart-info"></div>
+            </aside>
+          </div>
         </main>
 
         <script src="data.js"></script>
@@ -299,6 +408,18 @@ public class HtmlWriter
           var chatHeaderInfo = document.getElementById('chat-header-info');
           var backButton = document.getElementById('back-button');
           var messagesEl = document.getElementById('messages');
+          var chartPanel = document.getElementById('chart-panel');
+          var chartEl = document.getElementById('chart');
+          var chartLabelsEl = document.getElementById('chart-labels');
+          var chartInfoEl = document.getElementById('chart-info');
+          var chartLevelEl = document.getElementById('chart-level');
+          var chartUpButton = document.getElementById('chart-up');
+
+          var chartLevel = 'years';
+          var chartYear = 0;
+          var chartMonth = 0;
+          var messageTimes = [];
+          var messageEls = [];
 
           backButton.addEventListener('click', function () {
             document.body.classList.remove('chat-open');
@@ -472,6 +593,8 @@ public class HtmlWriter
             chatHeaderInfo.appendChild(meta);
 
             messagesEl.textContent = '';
+            messageTimes = [];
+            messageEls = [];
             (chat.Messages || []).forEach(function (m) {
               var div = document.createElement('div');
               div.className = 'message' + (m.IsMy ? ' my' : '');
@@ -493,6 +616,10 @@ public class HtmlWriter
               div.appendChild(head);
               div.appendChild(text);
               messagesEl.appendChild(div);
+
+              messageEls.push(div);
+              var parsed = Date.parse(m.Time);
+              messageTimes.push(isNaN(parsed) ? null : new Date(parsed));
             });
 
             if ((chat.Messages || []).length === 0) {
@@ -501,7 +628,194 @@ public class HtmlWriter
               empty.textContent = 'Сообщений нет';
               messagesEl.appendChild(empty);
             }
+
+            resetChart();
           }
+
+          // ---------- Диаграмма сообщений по годам/месяцам/дням ----------
+
+          function resetChart() {
+            chartLevel = 'years';
+            chartYear = 0;
+            chartMonth = 0;
+            chartInfoEl.textContent = '';
+            renderChart();
+          }
+
+          // Открывает переписку в начале выбранного периода: скроллит к первому
+          // сообщению периода и на мгновение подсвечивает его.
+          function jumpToPeriod(year, month, day) {
+            var target = null;
+            for (var i = 0; i < messageTimes.length; i++) {
+              var d = messageTimes[i];
+              if (!d) continue;
+              if (d.getFullYear() !== year) continue;
+              if (month !== null && d.getMonth() !== month) continue;
+              if (day !== null && d.getDate() !== day) continue;
+              target = i;
+              break;
+            }
+
+            if (target === null || !messageEls[target]) return;
+            if (typeof messageEls[target].scrollIntoView === 'function') {
+              messageEls[target].scrollIntoView({ block: 'start' });
+            }
+            highlightMessage(target);
+          }
+
+          function highlightMessage(index) {
+            var prev = messagesEl.querySelector ? messagesEl.querySelector('.message.highlight') : null;
+            if (prev && prev.classList) prev.classList.remove('highlight');
+            var el = messageEls[index];
+            if (el && el.classList) {
+              el.classList.add('highlight');
+              if (typeof setTimeout === 'function') {
+                setTimeout(function () { el.classList.remove('highlight'); }, 1500);
+              }
+            }
+          }
+
+          function collectYears() {
+            var counts = {};
+            for (var i = 0; i < messageTimes.length; i++) {
+              var d = messageTimes[i];
+              if (!d) continue;
+              var y = d.getFullYear();
+              counts[y] = (counts[y] || 0) + 1;
+            }
+            var years = Object.keys(counts).map(Number).sort(function (a, b) { return a - b; });
+            return years.map(function (y) { return { value: y, count: counts[y] }; });
+          }
+
+          function collectMonths(year) {
+            var counts = [];
+            for (var m = 0; m < 12; m++) counts.push(0);
+            for (var i = 0; i < messageTimes.length; i++) {
+              var d = messageTimes[i];
+              if (!d || d.getFullYear() !== year) continue;
+              counts[d.getMonth()]++;
+            }
+            return counts.map(function (count, m) { return { value: m, count: count }; });
+          }
+
+          function collectDays(year, month) {
+            var daysInMonth = new Date(year, month + 1, 0).getDate();
+            var counts = [];
+            for (var d = 0; d < daysInMonth; d++) counts.push(0);
+            for (var i = 0; i < messageTimes.length; i++) {
+              var date = messageTimes[i];
+              if (!date || date.getFullYear() !== year || date.getMonth() !== month) continue;
+              counts[date.getDate() - 1]++;
+            }
+            return counts.map(function (count, d) { return { value: d + 1, count: count }; });
+          }
+
+          var monthNames = ['янв', 'фев', 'мар', 'апр', 'май', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
+
+          function renderChart() {
+            if (!activeChat || messageTimes.length === 0) {
+              chartPanel.hidden = true;
+              return;
+            }
+
+            var bars, labels, levelText;
+            if (chartLevel === 'years') {
+              bars = collectYears();
+              labels = bars.map(function (b) { return String(b.value); });
+              levelText = 'Сообщения по годам';
+            } else if (chartLevel === 'months') {
+              bars = collectMonths(chartYear);
+              labels = bars.map(function (b) { return monthNames[b.value]; });
+              levelText = 'Месяцы ' + chartYear;
+            } else {
+              bars = collectDays(chartYear, chartMonth);
+              labels = bars.map(function (b) { return String(b.value); });
+              levelText = monthNames[chartMonth] + ' ' + chartYear;
+            }
+
+            chartPanel.hidden = false;
+            chartLevelEl.textContent = levelText;
+            chartUpButton.hidden = chartLevel === 'years';
+
+            var max = 0;
+            bars.forEach(function (b) { if (b.count > max) max = b.count; });
+
+            chartEl.textContent = '';
+            chartLabelsEl.textContent = '';
+
+            bars.forEach(function (bar, index) {
+              var div = document.createElement('div');
+              var heightPercent = max > 0 ? Math.round(bar.count / max * 100) : 0;
+              div.className = 'chart-bar' + (bar.count === 0 ? ' zero' : '');
+              if (bar.count > 0) div.style.height = heightPercent + '%';
+              div.title = labelFor(bar, index) + ': ' + bar.count + ' ' + plural(bar.count, 'сообщение', 'сообщения', 'сообщений');
+
+              if (bar.count > 0) {
+                div.addEventListener('click', function () {
+                  onBarClick(index);
+                });
+              }
+              chartEl.appendChild(div);
+
+              var label = document.createElement('div');
+              label.className = 'chart-label';
+              // На уровне дней подписываем не каждый день, чтобы не слипались.
+              if (chartLevel === 'days') {
+                label.textContent = (index === 0 || (index + 1) % 5 === 0 || index === bars.length - 1)
+                  ? String(bar.value) : '';
+              } else {
+                label.textContent = labels[index];
+              }
+              chartLabelsEl.appendChild(label);
+            });
+          }
+
+          function plural(n, one, few, many) {
+            var n10 = Math.abs(n) % 100;
+            var n1 = n10 % 10;
+            if (n10 > 10 && n10 < 20) return many;
+            if (n1 > 1 && n1 < 5) return few;
+            if (n1 === 1) return one;
+            return many;
+          }
+
+          function labelFor(bar, index) {
+            if (chartLevel === 'years') return String(bar.value);
+            if (chartLevel === 'months') return monthNames[bar.value];
+            return String(bar.value) + ' ' + monthNames[chartMonth];
+          }
+
+          function onBarClick(index) {
+            if (chartLevel === 'years') {
+              var years = collectYears();
+              if (!years[index]) return;
+              chartYear = years[index].value;
+              chartLevel = 'months';
+              chartInfoEl.textContent = 'Год ' + chartYear + ': ' + years[index].count + ' ' + plural(years[index].count, 'сообщение', 'сообщения', 'сообщений');
+              jumpToPeriod(chartYear, null, null);
+              renderChart();
+            } else if (chartLevel === 'months') {
+              chartMonth = index;
+              chartLevel = 'days';
+              chartInfoEl.textContent = monthNames[chartMonth] + ' ' + chartYear;
+              jumpToPeriod(chartYear, chartMonth, null);
+              renderChart();
+            } else {
+              var day = index + 1;
+              chartInfoEl.textContent = day + ' ' + monthNames[chartMonth] + ' ' + chartYear;
+              jumpToPeriod(chartYear, chartMonth, day);
+            }
+          }
+
+          chartUpButton.addEventListener('click', function () {
+            if (chartLevel === 'days') {
+              chartLevel = 'months';
+            } else if (chartLevel === 'months') {
+              chartLevel = 'years';
+            }
+            chartInfoEl.textContent = '';
+            renderChart();
+          });
 
           initSortControls();
           renderChatList();
