@@ -187,7 +187,7 @@ public class HtmlWriter
             gap: 10px;
           }
           #chart-panel {
-            width: 300px;
+            width: 340px;
             min-width: 240px;
             display: flex;
             flex-direction: column;
@@ -286,7 +286,7 @@ public class HtmlWriter
             gap: 2px;
             height: 18px;
             margin-top: 2px;
-            font-size: 10px;
+            font-size: 9px;
             color: #666;
           }
           .chart-label {
@@ -486,8 +486,11 @@ public class HtmlWriter
           var chartLevel = 'years';
           var chartYear = 0;
           var chartMonth = 0;
-          var chartSelected = -1;
+          var chartSelYear = -1;
+          var chartSelMonth = -1;
+          var chartSelDay = -1;
           var chartBars = [];
+          var chatStats = null;
           var messageTimes = [];
           var messageEls = [];
 
@@ -699,6 +702,7 @@ public class HtmlWriter
               messagesEl.appendChild(empty);
             }
 
+            chatStats = buildChatStats();
             resetChart();
           }
 
@@ -708,8 +712,9 @@ public class HtmlWriter
             chartLevel = 'years';
             chartYear = 0;
             chartMonth = 0;
-            chartSelected = -1;
-            chartInfoEl.textContent = '';
+            chartSelYear = -1;
+            chartSelMonth = -1;
+            chartSelDay = -1;
             hideChartTooltip();
             renderChart();
           }
@@ -717,18 +722,17 @@ public class HtmlWriter
           // Открывает переписку в начале выбранного периода: скроллит к первому
           // сообщению периода и на мгновение подсвечивает его.
           function jumpToPeriod(year, month, day) {
+            if (!chatStats) return;
             var target = null;
-            for (var i = 0; i < messageTimes.length; i++) {
-              var d = messageTimes[i];
-              if (!d) continue;
-              if (d.getFullYear() !== year) continue;
-              if (month !== null && d.getMonth() !== month) continue;
-              if (day !== null && d.getDate() !== day) continue;
-              target = i;
-              break;
+            if (day !== null) {
+              target = chatStats.firstInDay[dayKey(year, month, day)];
+            } else if (month !== null) {
+              target = chatStats.firstInMonth[year + '-' + month];
+            } else {
+              target = chatStats.firstInYear[year];
             }
 
-            if (target === null || !messageEls[target]) return;
+            if (target === undefined || target === null || !messageEls[target]) return;
             if (typeof messageEls[target].scrollIntoView === 'function') {
               messageEls[target].scrollIntoView({ block: 'start' });
             }
@@ -747,64 +751,119 @@ public class HtmlWriter
             }
           }
 
-          function collectYears() {
-            var counts = {};
+          function dayKey(year, month, day) {
+            return year + '-' + month + '-' + day;
+          }
+
+          // Статистика чата: счётчики и индексы первых сообщений периодов
+          // собираются за один проход по сообщениям.
+          function buildChatStats() {
+            var stats = {
+              yearCounts: {},
+              monthCounts: {},
+              dayCounts: {},
+              firstInYear: {},
+              firstInMonth: {},
+              firstInDay: {},
+              firstYear: null,
+              lastYear: null
+            };
             for (var i = 0; i < messageTimes.length; i++) {
               var d = messageTimes[i];
               if (!d) continue;
               var y = d.getFullYear();
-              counts[y] = (counts[y] || 0) + 1;
+              var m = d.getMonth();
+              var day = d.getDate();
+              var ym = y + '-' + m;
+              var ymd = dayKey(y, m, day);
+
+              if (stats.firstYear === null || y < stats.firstYear) stats.firstYear = y;
+              if (stats.lastYear === null || y > stats.lastYear) stats.lastYear = y;
+
+              stats.yearCounts[y] = (stats.yearCounts[y] || 0) + 1;
+              if (!stats.monthCounts[y]) {
+                stats.monthCounts[y] = [];
+                for (var k = 0; k < 12; k++) stats.monthCounts[y].push(0);
+              }
+              stats.monthCounts[y][m]++;
+              if (!stats.dayCounts[ym]) {
+                var daysInMonth = new Date(y, m + 1, 0).getDate();
+                stats.dayCounts[ym] = [];
+                for (var k2 = 0; k2 < daysInMonth; k2++) stats.dayCounts[ym].push(0);
+              }
+              stats.dayCounts[ym][day - 1]++;
+
+              if (stats.firstInYear[y] === undefined) stats.firstInYear[y] = i;
+              if (stats.firstInMonth[ym] === undefined) stats.firstInMonth[ym] = i;
+              if (stats.firstInDay[ymd] === undefined) stats.firstInDay[ymd] = i;
             }
-            var years = Object.keys(counts).map(Number).sort(function (a, b) { return a - b; });
-            return years.map(function (y) { return { value: y, count: counts[y] }; });
+            return stats;
+          }
+
+          // Все годы от первого до последнего, включая пустые (как в Last.fm).
+          function collectYears() {
+            if (!chatStats || chatStats.firstYear === null) return [];
+            var bars = [];
+            for (var y = chatStats.firstYear; y <= chatStats.lastYear; y++) {
+              bars.push({ value: y, count: chatStats.yearCounts[y] || 0 });
+            }
+            return bars;
           }
 
           function collectMonths(year) {
-            var counts = [];
-            for (var m = 0; m < 12; m++) counts.push(0);
-            for (var i = 0; i < messageTimes.length; i++) {
-              var d = messageTimes[i];
-              if (!d || d.getFullYear() !== year) continue;
-              counts[d.getMonth()]++;
+            var counts = chatStats && chatStats.monthCounts[year];
+            var bars = [];
+            for (var m = 0; m < 12; m++) {
+              bars.push({ value: m, count: counts ? counts[m] : 0 });
             }
-            return counts.map(function (count, m) { return { value: m, count: count }; });
+            return bars;
           }
 
           function collectDays(year, month) {
             var daysInMonth = new Date(year, month + 1, 0).getDate();
-            var counts = [];
-            for (var d = 0; d < daysInMonth; d++) counts.push(0);
-            for (var i = 0; i < messageTimes.length; i++) {
-              var date = messageTimes[i];
-              if (!date || date.getFullYear() !== year || date.getMonth() !== month) continue;
-              counts[date.getDate() - 1]++;
+            var counts = chatStats && chatStats.dayCounts[year + '-' + month];
+            var bars = [];
+            for (var d = 1; d <= daysInMonth; d++) {
+              bars.push({ value: d, count: counts ? counts[d - 1] : 0 });
             }
-            return counts.map(function (count, d) { return { value: d + 1, count: count }; });
+            return bars;
           }
 
           var monthNames = ['янв', 'фев', 'мар', 'апр', 'май', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
           var monthNamesFull = ['январь', 'февраль', 'март', 'апрель', 'май', 'июнь', 'июль', 'август', 'сентябрь', 'октябрь', 'ноябрь', 'декабрь'];
 
-          // Максимум по оси Y: округляем вверх до «красивого» числа (1/2/5 × 10^n),
-          // чтобы деления сетки были целыми и читаемыми.
-          function niceMax(value) {
-            if (value <= 0) return 1;
-            var exp = Math.pow(10, Math.floor(Math.log(value) / Math.LN10));
+          // Шкала оси Y: шаг сетки — «красивое» целое (1/2/5 × 10^n), верх — кратный шагу.
+          function niceScale(max) {
+            if (max <= 0) return { top: 1, step: 1 };
+            var rawStep = max / 4;
+            var exp = Math.pow(10, Math.floor(Math.log(rawStep) / Math.LN10));
             var fractions = [1, 2, 5, 10];
+            var step = 10 * exp;
             for (var i = 0; i < fractions.length; i++) {
-              var candidate = fractions[i] * exp;
-              if (candidate >= value) return candidate;
+              if (fractions[i] * exp >= rawStep) { step = fractions[i] * exp; break; }
             }
-            return 10 * exp;
+            step = Math.max(1, Math.round(step));
+            var top = Math.ceil(max / step) * step;
+            // Слишком мало делений — уменьшаем шаг вдвое.
+            if (top / step <= 2 && step > 1) {
+              step = Math.max(1, Math.round(step / 2));
+              top = Math.ceil(max / step) * step;
+            }
+            return { top: top, step: step };
           }
 
           function formatCount(n) {
             return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
           }
 
+          function messagesWord(count) {
+            return plural(count, 'сообщение', 'сообщения', 'сообщений');
+          }
+
           function renderChart() {
             if (!activeChat || messageTimes.length === 0) {
               chartPanel.hidden = true;
+              chartInfoEl.textContent = '';
               return;
             }
 
@@ -829,43 +888,50 @@ public class HtmlWriter
             chartLevelEl.textContent = levelText;
             chartUpButton.hidden = chartLevel === 'years';
             chartEl.setAttribute('aria-label', levelText + ': столбцы по числу сообщений');
+            renderChartInfo(bars);
 
             var max = 0;
             bars.forEach(function (b) { if (b.count > max) max = b.count; });
-            var top = niceMax(max);
-            var steps = 4;
+            var scale = niceScale(max);
+            var top = scale.top;
+            var ticks = Math.round(top / scale.step);
 
             // Сетка и подписи оси Y.
             chartEl.textContent = '';
             chartYEl.textContent = '';
             chartLabelsEl.textContent = '';
-            for (var s = 0; s <= steps; s++) {
-              var value = Math.round(top * s / steps);
-              if (s > 0) {
-                var grid = document.createElement('div');
-                grid.className = 'chart-grid';
-                grid.style.bottom = Math.round(s / steps * 100) + '%';
-                chartEl.appendChild(grid);
-              }
-              if (s > 0) {
-                var yLabel = document.createElement('div');
-                yLabel.className = 'chart-y-label';
-                yLabel.style.bottom = Math.round(s / steps * 100) + '%';
-                yLabel.textContent = formatCount(value);
-                chartYEl.appendChild(yLabel);
-              }
+            for (var t = 1; t <= ticks; t++) {
+              var value = scale.step * t;
+              var grid = document.createElement('div');
+              grid.className = 'chart-grid';
+              grid.style.bottom = Math.round(t / ticks * 100) + '%';
+              chartEl.appendChild(grid);
+
+              var yLabel = document.createElement('div');
+              yLabel.className = 'chart-y-label';
+              yLabel.style.bottom = Math.round(t / ticks * 100) + '%';
+              yLabel.textContent = formatCount(value);
+              chartYEl.appendChild(yLabel);
             }
+
+            // Полоса графика растягивается на всю ширину панели, но один-два
+            // столбца не должны превращаться в «плиты» — ограничиваем их ширину.
+            var availWidth = chartEl.parentNode.clientWidth;
+            var widthBudget = Math.max(0, availWidth - (bars.length - 1) * 2);
+            var barWidth = bars.length > 0 ? Math.min(64, Math.floor(widthBudget / bars.length)) : 0;
+            chartEl.style.maxWidth = (bars.length * barWidth + (bars.length - 1) * 2) + 'px';
+            chartLabelsEl.style.maxWidth = chartEl.style.maxWidth;
 
             chartBars = [];
             bars.forEach(function (bar, index) {
               var div = document.createElement('div');
               var heightPercent = top > 0 ? bar.count / top * 100 : 0;
               div.className = 'chart-bar' + (bar.count === 0 ? ' zero' : '');
-              if (index === chartSelected && bar.count > 0) div.className += ' active';
+              if (isBarActive(bar) && bar.count > 0) div.className += ' active';
               if (bar.count > 0) div.style.height = heightPercent + '%';
 
               var label = labelFor(bar, index);
-              var countText = bar.count + ' ' + plural(bar.count, 'сообщение', 'сообщения', 'сообщений');
+              var countText = formatCount(bar.count) + ' ' + messagesWord(bar.count);
               if (bar.count > 0) {
                 div.tabIndex = 0;
                 div.setAttribute('role', 'button');
@@ -905,13 +971,43 @@ public class HtmlWriter
             });
           }
 
+          // Строка под графиком: итог по выбранному периоду текущего уровня.
+          function renderChartInfo(bars) {
+            var total = 0;
+            bars.forEach(function (b) { total += b.count; });
+            if (chartLevel === 'years') {
+              var span = '';
+              if (chatStats && chatStats.firstYear !== chatStats.lastYear) {
+                span = ' (' + chatStats.firstYear + '–' + chatStats.lastYear + ')';
+              }
+              chartInfoEl.textContent = 'Всего: ' + formatCount(total) + ' ' + messagesWord(total) + span;
+              return;
+            }
+            if (chartLevel === 'months') {
+              chartInfoEl.textContent = 'Год ' + chartYear + ': ' + formatCount(total) + ' ' + messagesWord(total);
+              return;
+            }
+            var text = monthNamesFull[chartMonth] + ' ' + chartYear + ': ' + formatCount(total) + ' ' + messagesWord(total);
+            if (chartSelDay >= 0 && bars[chartSelDay - 1]) {
+              text += ' · ' + chartSelDay + ' ' + monthNames[chartMonth] + ': ' +
+                formatCount(bars[chartSelDay - 1].count) + ' ' + messagesWord(bars[chartSelDay - 1].count);
+            }
+            chartInfoEl.textContent = text;
+          }
+
+          function isBarActive(bar) {
+            if (chartLevel === 'years') return bar.value === chartSelYear;
+            if (chartLevel === 'months') return bar.value === chartSelMonth;
+            return bar.value === chartSelDay;
+          }
+
           function showChartTooltip(anchor, label, count) {
             chartTooltipEl.textContent = '';
             chartTooltipEl.appendChild(document.createTextNode(label + ': '));
             var b = document.createElement('b');
             b.textContent = formatCount(count);
             chartTooltipEl.appendChild(b);
-            chartTooltipEl.appendChild(document.createTextNode(' ' + plural(count, 'сообщение', 'сообщения', 'сообщений')));
+            chartTooltipEl.appendChild(document.createTextNode(' ' + messagesWord(count)));
             chartTooltipEl.hidden = false;
 
             var rect = anchor.getBoundingClientRect();
@@ -946,24 +1042,23 @@ public class HtmlWriter
             if (chartLevel === 'years') {
               var years = collectYears();
               if (!years[index]) return;
-              chartYear = years[index].value;
+              chartSelYear = years[index].value;
+              chartYear = chartSelYear;
               chartLevel = 'months';
-              chartSelected = -1;
-              chartInfoEl.textContent = 'Год ' + chartYear + ': ' + formatCount(years[index].count) + ' ' + plural(years[index].count, 'сообщение', 'сообщения', 'сообщений');
+              chartSelMonth = -1;
+              chartSelDay = -1;
               jumpToPeriod(chartYear, null, null);
               renderChart();
             } else if (chartLevel === 'months') {
+              chartSelMonth = index;
               chartMonth = index;
               chartLevel = 'days';
-              chartSelected = -1;
-              chartInfoEl.textContent = monthNamesFull[chartMonth] + ' ' + chartYear;
+              chartSelDay = -1;
               jumpToPeriod(chartYear, chartMonth, null);
               renderChart();
             } else {
-              var day = index + 1;
-              chartSelected = index;
-              chartInfoEl.textContent = day + ' ' + monthNames[chartMonth] + ' ' + chartYear;
-              jumpToPeriod(chartYear, chartMonth, day);
+              chartSelDay = index + 1;
+              jumpToPeriod(chartYear, chartMonth, chartSelDay);
               renderChart();
             }
           }
@@ -971,12 +1066,10 @@ public class HtmlWriter
           chartUpButton.addEventListener('click', function () {
             if (chartLevel === 'days') {
               chartLevel = 'months';
-              chartSelected = -1;
+              chartSelDay = -1;
             } else if (chartLevel === 'months') {
               chartLevel = 'years';
-              chartSelected = -1;
             }
-            chartInfoEl.textContent = '';
             renderChart();
           });
 
