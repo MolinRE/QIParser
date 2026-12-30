@@ -188,7 +188,7 @@ public class HtmlWriter
           }
           #chart-panel {
             width: 300px;
-            min-width: 220px;
+            min-width: 240px;
             display: flex;
             flex-direction: column;
             background: #fff;
@@ -222,42 +222,100 @@ public class HtmlWriter
             flex: 0 0 auto;
           }
           #chart-up[hidden] { display: none; }
+          #chart-body {
+            display: flex;
+            gap: 4px;
+          }
+          #chart-y {
+            position: relative;
+            flex: 0 0 32px;
+            width: 32px;
+            height: 160px;
+          }
+          .chart-y-label {
+            position: absolute;
+            right: 0;
+            transform: translateY(50%);
+            font-size: 10px;
+            line-height: 1;
+            color: #999;
+            white-space: nowrap;
+          }
+          #chart-right {
+            flex: 1;
+            min-width: 0;
+          }
           #chart {
+            position: relative;
             display: flex;
             align-items: flex-end;
             gap: 2px;
             height: 160px;
-            padding-bottom: 2px;
-            border-bottom: 1px solid #d8dade;
+            border-left: 1px solid #ebebeb;
+            border-bottom: 1px solid #ebebeb;
+          }
+          #chart[hidden] { display: none; }
+          .chart-grid {
+            position: absolute;
+            left: 0;
+            right: 0;
+            border-top: 1px dashed #ebebeb;
+            pointer-events: none;
           }
           .chart-bar {
             flex: 1;
             min-width: 2px;
             min-height: 2px;
-            background: #7aa7d6;
+            background: rgba(59, 120, 184, 0.3);
             border-radius: 2px 2px 0 0;
             cursor: pointer;
             position: relative;
+            transition: background-color 0.15s;
           }
-          .chart-bar:hover, .chart-bar.active { background: #3b78b8; }
+          .chart-bar:hover { background: rgba(59, 120, 184, 0.5); }
+          .chart-bar.active { background: #3b78b8; }
+          .chart-bar:focus-visible { outline: 2px solid #f0a020; outline-offset: 1px; }
           .chart-bar.zero {
-            background: #e6e8eb;
-            min-height: 0;
-            height: 0 !important;
+            background: #eef0f2;
+            min-height: 1px;
             cursor: default;
           }
-          .chart-bar.zero:hover { background: #e6e8eb; }
+          .chart-bar.zero:hover { background: #eef0f2; }
           #chart-labels {
             display: flex;
             gap: 2px;
+            height: 18px;
+            margin-top: 2px;
             font-size: 10px;
-            color: #888;
+            color: #666;
           }
           .chart-label {
             flex: 1;
             min-width: 0;
             text-align: center;
+            white-space: nowrap;
             overflow: hidden;
+          }
+          #chart-tooltip {
+            position: fixed;
+            z-index: 10;
+            padding: 4px 8px;
+            border: 1px solid #ccc;
+            border-radius: 5px;
+            background: #fff;
+            color: #333;
+            font-size: 12px;
+            line-height: 1.3;
+            pointer-events: none;
+            box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12);
+            max-width: 240px;
+          }
+          #chart-tooltip[hidden] { display: none; }
+          #chart-tooltip b { font-weight: 600; }
+          #chart-hint {
+            font-size: 11px;
+            color: #999;
+            line-height: 1.35;
           }
           #chart-info {
             font-size: 12px;
@@ -331,7 +389,8 @@ public class HtmlWriter
               flex: 0 0 auto;
               padding: 8px 12px;
             }
-            #chart { height: 80px; }
+            #chart, #chart-y { height: 80px; }
+            #chart-hint { display: none; }
             #messages { padding: 12px; }
             .message { max-width: 85%; }
           }
@@ -360,9 +419,16 @@ public class HtmlWriter
                 <span id="chart-level"></span>
                 <button id="chart-up" type="button" title="На уровень выше" hidden>←</button>
               </div>
-              <div id="chart"></div>
-              <div id="chart-labels"></div>
+              <div id="chart-body">
+                <div id="chart-y"></div>
+                <div id="chart-right">
+                  <div id="chart" role="group"></div>
+                  <div id="chart-labels"></div>
+                </div>
+              </div>
               <div id="chart-info"></div>
+              <div id="chart-hint">Клик по столбцу — перейти к переписке за период</div>
+              <div id="chart-tooltip" hidden></div>
             </aside>
           </div>
         </main>
@@ -414,10 +480,14 @@ public class HtmlWriter
           var chartInfoEl = document.getElementById('chart-info');
           var chartLevelEl = document.getElementById('chart-level');
           var chartUpButton = document.getElementById('chart-up');
+          var chartYEl = document.getElementById('chart-y');
+          var chartTooltipEl = document.getElementById('chart-tooltip');
 
           var chartLevel = 'years';
           var chartYear = 0;
           var chartMonth = 0;
+          var chartSelected = -1;
+          var chartBars = [];
           var messageTimes = [];
           var messageEls = [];
 
@@ -638,7 +708,9 @@ public class HtmlWriter
             chartLevel = 'years';
             chartYear = 0;
             chartMonth = 0;
+            chartSelected = -1;
             chartInfoEl.textContent = '';
+            hideChartTooltip();
             renderChart();
           }
 
@@ -711,12 +783,32 @@ public class HtmlWriter
           }
 
           var monthNames = ['янв', 'фев', 'мар', 'апр', 'май', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
+          var monthNamesFull = ['январь', 'февраль', 'март', 'апрель', 'май', 'июнь', 'июль', 'август', 'сентябрь', 'октябрь', 'ноябрь', 'декабрь'];
+
+          // Максимум по оси Y: округляем вверх до «красивого» числа (1/2/5 × 10^n),
+          // чтобы деления сетки были целыми и читаемыми.
+          function niceMax(value) {
+            if (value <= 0) return 1;
+            var exp = Math.pow(10, Math.floor(Math.log(value) / Math.LN10));
+            var fractions = [1, 2, 5, 10];
+            for (var i = 0; i < fractions.length; i++) {
+              var candidate = fractions[i] * exp;
+              if (candidate >= value) return candidate;
+            }
+            return 10 * exp;
+          }
+
+          function formatCount(n) {
+            return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+          }
 
           function renderChart() {
             if (!activeChat || messageTimes.length === 0) {
               chartPanel.hidden = true;
               return;
             }
+
+            hideChartTooltip();
 
             var bars, labels, levelText;
             if (chartLevel === 'years') {
@@ -730,44 +822,109 @@ public class HtmlWriter
             } else {
               bars = collectDays(chartYear, chartMonth);
               labels = bars.map(function (b) { return String(b.value); });
-              levelText = monthNames[chartMonth] + ' ' + chartYear;
+              levelText = monthNamesFull[chartMonth] + ' ' + chartYear;
             }
 
             chartPanel.hidden = false;
             chartLevelEl.textContent = levelText;
             chartUpButton.hidden = chartLevel === 'years';
+            chartEl.setAttribute('aria-label', levelText + ': столбцы по числу сообщений');
 
             var max = 0;
             bars.forEach(function (b) { if (b.count > max) max = b.count; });
+            var top = niceMax(max);
+            var steps = 4;
 
+            // Сетка и подписи оси Y.
             chartEl.textContent = '';
+            chartYEl.textContent = '';
             chartLabelsEl.textContent = '';
+            for (var s = 0; s <= steps; s++) {
+              var value = Math.round(top * s / steps);
+              if (s > 0) {
+                var grid = document.createElement('div');
+                grid.className = 'chart-grid';
+                grid.style.bottom = Math.round(s / steps * 100) + '%';
+                chartEl.appendChild(grid);
+              }
+              if (s > 0) {
+                var yLabel = document.createElement('div');
+                yLabel.className = 'chart-y-label';
+                yLabel.style.bottom = Math.round(s / steps * 100) + '%';
+                yLabel.textContent = formatCount(value);
+                chartYEl.appendChild(yLabel);
+              }
+            }
 
+            chartBars = [];
             bars.forEach(function (bar, index) {
               var div = document.createElement('div');
-              var heightPercent = max > 0 ? Math.round(bar.count / max * 100) : 0;
+              var heightPercent = top > 0 ? bar.count / top * 100 : 0;
               div.className = 'chart-bar' + (bar.count === 0 ? ' zero' : '');
+              if (index === chartSelected && bar.count > 0) div.className += ' active';
               if (bar.count > 0) div.style.height = heightPercent + '%';
-              div.title = labelFor(bar, index) + ': ' + bar.count + ' ' + plural(bar.count, 'сообщение', 'сообщения', 'сообщений');
 
+              var label = labelFor(bar, index);
+              var countText = bar.count + ' ' + plural(bar.count, 'сообщение', 'сообщения', 'сообщений');
               if (bar.count > 0) {
+                div.tabIndex = 0;
+                div.setAttribute('role', 'button');
+                div.setAttribute('aria-label', label + ': ' + countText);
                 div.addEventListener('click', function () {
                   onBarClick(index);
                 });
+                div.addEventListener('keydown', function (e) {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    onBarClick(index);
+                  }
+                });
+                div.addEventListener('mouseenter', function () {
+                  showChartTooltip(div, label, bar.count);
+                });
+                div.addEventListener('focus', function () {
+                  showChartTooltip(div, label, bar.count);
+                });
+                div.addEventListener('mouseleave', hideChartTooltip);
+                div.addEventListener('blur', hideChartTooltip);
               }
               chartEl.appendChild(div);
+              chartBars.push(div);
 
-              var label = document.createElement('div');
-              label.className = 'chart-label';
+              var labelEl = document.createElement('div');
+              labelEl.className = 'chart-label';
               // На уровне дней подписываем не каждый день, чтобы не слипались.
               if (chartLevel === 'days') {
-                label.textContent = (index === 0 || (index + 1) % 5 === 0 || index === bars.length - 1)
+                labelEl.textContent = (index === 0 || (index + 1) % 5 === 0 || index === bars.length - 1)
                   ? String(bar.value) : '';
               } else {
-                label.textContent = labels[index];
+                labelEl.textContent = labels[index];
               }
-              chartLabelsEl.appendChild(label);
+              if (labelEl.textContent) labelEl.title = label;
+              chartLabelsEl.appendChild(labelEl);
             });
+          }
+
+          function showChartTooltip(anchor, label, count) {
+            chartTooltipEl.textContent = '';
+            chartTooltipEl.appendChild(document.createTextNode(label + ': '));
+            var b = document.createElement('b');
+            b.textContent = formatCount(count);
+            chartTooltipEl.appendChild(b);
+            chartTooltipEl.appendChild(document.createTextNode(' ' + plural(count, 'сообщение', 'сообщения', 'сообщений')));
+            chartTooltipEl.hidden = false;
+
+            var rect = anchor.getBoundingClientRect();
+            var tip = chartTooltipEl.getBoundingClientRect();
+            var left = Math.max(4, Math.min(rect.left + rect.width / 2 - tip.width / 2, window.innerWidth - tip.width - 4));
+            var top = rect.top - tip.height - 6;
+            if (top < 4) top = rect.bottom + 6;
+            chartTooltipEl.style.left = Math.round(left) + 'px';
+            chartTooltipEl.style.top = Math.round(top) + 'px';
+          }
+
+          function hideChartTooltip() {
+            chartTooltipEl.hidden = true;
           }
 
           function plural(n, one, few, many) {
@@ -781,8 +938,8 @@ public class HtmlWriter
 
           function labelFor(bar, index) {
             if (chartLevel === 'years') return String(bar.value);
-            if (chartLevel === 'months') return monthNames[bar.value];
-            return String(bar.value) + ' ' + monthNames[chartMonth];
+            if (chartLevel === 'months') return monthNamesFull[bar.value] + ' ' + chartYear;
+            return String(bar.value) + ' ' + monthNames[chartMonth] + ' ' + chartYear;
           }
 
           function onBarClick(index) {
@@ -791,27 +948,33 @@ public class HtmlWriter
               if (!years[index]) return;
               chartYear = years[index].value;
               chartLevel = 'months';
-              chartInfoEl.textContent = 'Год ' + chartYear + ': ' + years[index].count + ' ' + plural(years[index].count, 'сообщение', 'сообщения', 'сообщений');
+              chartSelected = -1;
+              chartInfoEl.textContent = 'Год ' + chartYear + ': ' + formatCount(years[index].count) + ' ' + plural(years[index].count, 'сообщение', 'сообщения', 'сообщений');
               jumpToPeriod(chartYear, null, null);
               renderChart();
             } else if (chartLevel === 'months') {
               chartMonth = index;
               chartLevel = 'days';
-              chartInfoEl.textContent = monthNames[chartMonth] + ' ' + chartYear;
+              chartSelected = -1;
+              chartInfoEl.textContent = monthNamesFull[chartMonth] + ' ' + chartYear;
               jumpToPeriod(chartYear, chartMonth, null);
               renderChart();
             } else {
               var day = index + 1;
+              chartSelected = index;
               chartInfoEl.textContent = day + ' ' + monthNames[chartMonth] + ' ' + chartYear;
               jumpToPeriod(chartYear, chartMonth, day);
+              renderChart();
             }
           }
 
           chartUpButton.addEventListener('click', function () {
             if (chartLevel === 'days') {
               chartLevel = 'months';
+              chartSelected = -1;
             } else if (chartLevel === 'months') {
               chartLevel = 'years';
+              chartSelected = -1;
             }
             chartInfoEl.textContent = '';
             renderChart();
