@@ -41,6 +41,9 @@ Version is duplicated in two places — bump together:
 - Changes go to `master` only through a PR from that branch; no direct commits/pushes to `master`.
 - After the PR is merged: switch back to `master`, `git pull`, and delete the merged branch
   (local and `origin`).
+- GitHub operations (pull requests, issues, reviews, branches, files) go through the GitHub MCP
+  server — find its tools with `search({ namespace: 'github' })` in Code Mode. Do not shell out
+  to `gh`; it is not installed here and must not be attempted.
 
 ## Other files
 - `ISSUE_DRAFT.md` — untracked original draft spec for the HTML converter (implemented, see GitHub issue #6).
